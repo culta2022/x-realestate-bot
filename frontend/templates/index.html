@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% block title %}ダッシュボード{% endblock %}
+
+{% block actions %}
+<button @click="runResearch()"
+        :disabled="loading"
+        class="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-sm rounded-lg font-medium transition-colors">
+  <span x-show="!loading">🔍 リサーチ実行</span>
+  <span x-show="loading" x-cloak>⏳ 実行中...</span>
+</button>
+{% endblock %}
+
+{% block content %}
+<div x-data="dashboard()" x-init="init()">
+
+  <!-- Stats cards -->
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+      <div class="text-gray-400 text-xs mb-2">リサーチ投稿数</div>
+      <div class="text-3xl font-bold text-white" x-text="stats.research_posts ?? '—'"></div>
+    </div>
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+      <div class="text-gray-400 text-xs mb-2">生成済み投稿</div>
+      <div class="text-3xl font-bold text-blue-400" x-text="stats.generated_posts ?? '—'"></div>
+    </div>
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+      <div class="text-gray-400 text-xs mb-2">投稿済み</div>
+      <div class="text-3xl font-bold text-green-400" x-text="stats.posted ?? '—'"></div>
+    </div>
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+      <div class="text-gray-400 text-xs mb-2">投稿予定</div>
+      <div class="text-3xl font-bold text-yellow-400" x-text="stats.pending ?? '—'"></div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+    <!-- Pending posts -->
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="font-semibold text-white">📝 投稿待ち</h2>
+        <a href="/posts" class="text-xs text-blue-400 hover:text-blue-300">すべて見る →</a>
+      </div>
+      <div class="space-y-3" x-show="pendingPosts.length > 0">
+        <template x-for="p in pendingPosts.slice(0,5)" :key="p.id">
+          <div class="bg-gray-800 rounded-lg p-3">
+            <p class="text-sm text-gray-200 mb-2 leading-relaxed" x-text="p.content"></p>
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-gray-500" x-text="p.scheduled_at ? '📅 ' + p.scheduled_at.slice(0,16).replace('T',' ') : '未スケジュール'"></span>
+              <button @click="publishPost(p.id)"
+                      class="text-xs bg-blue-600 hover:bg-blue-500 px-3 py-1 rounded-md transition-colors">
+                今すぐ投稿
+              </button>
+            </div>
+          </div>
+        </template>
+      </div>
+      <div x-show="pendingPosts.length === 0" class="text-gray-500 text-sm text-center py-8">
+        投稿待ちの投稿はありません
+      </div>
+    </div>
+
+    <!-- Latest research -->
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="font-semibold text-white">🔥 トレンド投稿</h2>
+        <a href="/research" class="text-xs text-blue-400 hover:text-blue-300">すべて見る →</a>
+      </div>
+      <div class="space-y-3" x-show="researchPosts.length > 0">
+        <template x-for="p in researchPosts.slice(0,5)" :key="p.id">
+          <div class="bg-gray-800 rounded-lg p-3">
+            <div class="flex gap-3 text-xs text-gray-400 mb-2">
+              <span>❤️ <span x-text="p.likes"></span></span>
+              <span>🔁 <span x-text="p.reposts"></span></span>
+              <span>👁 <span x-text="(p.views||0).toLocaleString()"></span></span>
+              <span class="ml-auto text-blue-400">@<span x-text="p.author"></span></span>
+            </div>
+            <p class="text-sm text-gray-200 leading-relaxed line-clamp-2" x-text="p.content"></p>
+          </div>
+        </template>
+      </div>
+      <div x-show="researchPosts.length === 0" class="text-gray-500 text-sm text-center py-8">
+        まだリサーチデータがありません
+      </div>
+    </div>
+
+    <!-- Latest review -->
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5 lg:col-span-2">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="font-semibold text-white">📈 最新の週次レビュー</h2>
+        <div class="flex gap-2">
+          <button @click="runReview()" class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded-lg transition-colors">
+            レビュー実行
+          </button>
+          <a href="/reviews" class="text-xs text-blue-400 hover:text-blue-300 py-1.5">すべて見る →</a>
+        </div>
+      </div>
+      <div x-show="latestReview" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bg-gray-800 rounded-lg p-4">
+          <div class="text-xs text-gray-400 mb-2">今週の統計</div>
+          <div class="space-y-1 text-sm">
+            <div>投稿数: <span class="font-bold text-white" x-text="latestReview?.total_posts"></span></div>
+            <div>平均いいね: <span class="font-bold text-red-400" x-text="(latestReview?.avg_likes||0).toFixed(1)"></span></div>
+            <div>平均RT: <span class="font-bold text-green-400" x-text="(latestReview?.avg_reposts||0).toFixed(1)"></span></div>
+          </div>
+        </div>
+        <div class="bg-gray-800 rounded-lg p-4 md:col-span-2">
+          <div class="text-xs text-gray-400 mb-2">AI戦略提案</div>
+          <p class="text-sm text-gray-200 leading-relaxed" x-text="latestReview?.strategy_notes || '—'"></p>
+        </div>
+      </div>
+      <div x-show="!latestReview" class="text-gray-500 text-sm text-center py-8">
+        まだレビューデータがありません。「レビュー実行」ボタンを押してください。
+      </div>
+    </div>
+
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function dashboard() {
+  return {
+    stats: {},
+    pendingPosts: [],
+    researchPosts: [],
+    latestReview: null,
+    loading: false,
+
+    async init() {
+      await Promise.all([
+        this.loadStats(),
+        this.loadPending(),
+        this.loadResearch(),
+        this.loadReview()
+      ]);
+    },
+
+    async loadStats() {
+      this.stats = await fetch('/api/stats').then(r => r.json()).catch(() => ({}));
+    },
+
+    async loadPending() {
+      this.pendingPosts = await fetch('/api/posts?status=pending').then(r => r.json()).catch(() => []);
+    },
+
+    async loadResearch() {
+      this.researchPosts = await fetch('/api/research/posts?limit=5').then(r => r.json()).catch(() => []);
+    },
+
+    async loadReview() {
+      const reviews = await fetch('/api/reviews?limit=1').then(r => r.json()).catch(() => []);
+      this.latestReview = reviews[0] || null;
+    },
+
+    async runResearch() {
+      this.loading = true;
+      try {
+        await fetch('/api/research/run', { method: 'POST' });
+        this.$dispatch('notify', { message: 'リサーチと投稿生成が完了しました！', type: 'success' });
+        await this.init();
+      } catch(e) {
+        this.$dispatch('notify', { message: 'エラーが発生しました', type: 'error' });
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    async publishPost(id) {
+      try {
+        const r = await fetch(`/api/posts/${id}/publish`, { method: 'POST' });
+        if (r.ok) {
+          this.$dispatch('notify', { message: '投稿が公開されました！', type: 'success' });
+          await this.loadPending();
+          await this.loadStats();
+        }
+      } catch(e) {
+        this.$dispatch('notify', { message: '投稿に失敗しました', type: 'error' });
+      }
+    },
+
+    async runReview() {
+      try {
+        await fetch('/api/reviews/run', { method: 'POST' });
+        this.$dispatch('notify', { message: '週次レビューが完了しました！', type: 'success' });
+        await this.loadReview();
+      } catch(e) {
+        this.$dispatch('notify', { message: 'エラーが発生しました', type: 'error' });
+      }
+    }
+  }
+}
+</script>
+{% endblock %}

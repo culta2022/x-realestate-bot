@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}投稿管理{% endblock %}
+
+{% block content %}
+<div x-data="postsPage()" x-init="init()">
+
+  <!-- Filter tabs -->
+  <div class="flex gap-2 mb-6">
+    <template x-for="tab in ['all','pending','posted','approved']" :key="tab">
+      <button @click="filter = tab; loadPosts()"
+              :class="filter === tab ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-400 hover:bg-gray-700'"
+              class="px-4 py-2 rounded-lg text-sm font-medium transition-colors capitalize"
+              x-text="{ all:'すべて', pending:'投稿待ち', posted:'投稿済み', approved:'承認済み' }[tab]">
+      </button>
+    </template>
+  </div>
+
+  <!-- Posts list -->
+  <div class="space-y-4">
+    <template x-for="p in posts" :key="p.id">
+      <div class="bg-gray-900 border border-gray-800 rounded-xl p-5"
+           :class="editingId === p.id ? 'border-blue-500' : ''">
+
+        <!-- Status badge -->
+        <div class="flex items-start justify-between mb-3">
+          <span :class="{
+            pending: 'bg-yellow-900 text-yellow-300 border-yellow-700',
+            posted:  'bg-green-900 text-green-300 border-green-700',
+            approved:'bg-blue-900 text-blue-300 border-blue-700',
+            rejected:'bg-red-900 text-red-300 border-red-700'
+          }[p.status]"
+          class="border text-xs px-2 py-0.5 rounded-full"
+          x-text="{ pending:'⏳ 投稿待ち', posted:'✅ 投稿済み', approved:'👍 承認済み', rejected:'❌ 却下' }[p.status] || p.status">
+          </span>
+
+          <span class="text-xs text-gray-500" x-text="p.scheduled_at ? '📅 ' + p.scheduled_at.slice(0,16).replace('T',' ') : ''"></span>
+        </div>
+
+        <!-- Content (editable) -->
+        <div x-show="editingId !== p.id">
+          <p class="text-gray-200 text-sm leading-relaxed mb-4" x-text="p.content"></p>
+        </div>
+        <div x-show="editingId === p.id">
+          <textarea x-model="editContent"
+                    class="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-sm text-gray-200 focus:outline-none focus:border-blue-500 resize-none mb-4"
+                    rows="4"
+                    maxlength="280">
+          </textarea>
+          <div class="text-xs text-gray-500 text-right mb-3"
+               x-text="editContent.length + ' / 280'">
+          </div>
+        </div>
+
+        <!-- Actions -->
+        <div class="flex flex-wrap gap-2">
+          <template x-if="p.status === 'pending' && editingId !== p.id">
+            <button @click="publish(p.id)"
+                    class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-xs rounded-lg transition-colors">
+              今すぐ投稿
+            </button>
+          </template>
+
+          <template x-if="editingId !== p.id">
+            <button @click="startEdit(p)"
+                    class="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-xs rounded-lg transition-colors">
+              編集
+            </button>
+          </template>
+
+          <template x-if="editingId === p.id">
+            <button @click="saveEdit(p.id)"
+                    class="px-3 py-1.5 bg-green-700 hover:bg-green-600 text-xs rounded-lg transition-colors">
+              保存
+            </button>
+          </template>
+          <template x-if="editingId === p.id">
+            <button @click="cancelEdit()"
+                    class="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-xs rounded-lg transition-colors">
+              キャンセル
+            </button>
+          </template>
+
+          <template x-if="p.status !== 'posted'">
+            <button @click="deletePost(p.id)"
+                    class="px-3 py-1.5 bg-red-900 hover:bg-red-800 text-xs rounded-lg transition-colors ml-auto">
+              削除
+            </button>
+          </template>
+
+          <!-- Stats for posted tweets -->
+          <template x-if="p.status === 'posted'">
+            <div class="flex gap-3 text-xs text-gray-500 items-center ml-auto">
+              <span>❤️ <span x-text="p.likes || 0"></span></span>
+              <span>🔁 <span x-text="p.reposts || 0"></span></span>
+            </div>
+          </template>
+        </div>
+
+      </div>
+    </template>
+
+    <div x-show="posts.length === 0"
+         class="bg-gray-900 border border-gray-800 rounded-xl p-12 text-center text-gray-500">
+      投稿がありません。ダッシュボードから「リサーチ実行」を行ってください。
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function postsPage() {
+  return {
+    posts: [],
+    filter: 'all',
+    editingId: null,
+    editContent: '',
+
+    async init() { await this.loadPosts(); },
+
+    async loadPosts() {
+      const url = this.filter === 'all' ? '/api/posts' : `/api/posts?status=${this.filter}`;
+      this.posts = await fetch(url).then(r => r.json()).catch(() => []);
+    },
+
+    startEdit(p) {
+      this.editingId = p.id;
+      this.editContent = p.content;
+    },
+
+    cancelEdit() {
+      this.editingId = null;
+      this.editContent = '';
+    },
+
+    async saveEdit(id) {
+      await fetch(`/api/posts/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: this.editContent })
+      });
+      this.$dispatch('notify', { message: '保存しました', type: 'success' });
+      this.cancelEdit();
+      await this.loadPosts();
+    },
+
+    async publish(id) {
+      const r = await fetch(`/api/posts/${id}/publish`, { method: 'POST' });
+      if (r.ok) {
+        this.$dispatch('notify', { message: '投稿が公開されました！', type: 'success' });
+        await this.loadPosts();
+      } else {
+        this.$dispatch('notify', { message: '投稿に失敗しました', type: 'error' });
+      }
+    },
+
+    async deletePost(id) {
+      if (!confirm('この投稿を削除しますか？')) return;
+      await fetch(`/api/posts/${id}`, { method: 'DELETE' });
+      await this.loadPosts();
+    }
+  }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,14 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - xurl-config:/root/.xurl
+    env_file:
+      - .env
+    restart: unless-stopped
+
+volumes:
+  xurl-config:

@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}週次レビュー{% endblock %}
+
+{% block actions %}
+<button @click="runReview()" :disabled="loading"
+        class="px-4 py-2 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-sm rounded-lg font-medium transition-colors">
+  <span x-show="!loading">📈 レビュー実行</span>
+  <span x-show="loading" x-cloak>⏳ 分析中...</span>
+</button>
+{% endblock %}
+
+{% block content %}
+<div x-data="reviewsPage()" x-init="init()">
+
+  <!-- Reviews list -->
+  <div class="space-y-6">
+    <template x-for="(r, idx) in reviews" :key="r.id">
+      <div class="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
+
+        <!-- Header -->
+        <div class="bg-gray-800 px-5 py-4 flex items-center justify-between">
+          <div>
+            <span class="font-semibold text-white text-sm">
+              📅 <span x-text="r.week_start ? r.week_start.slice(0,10) : ''"></span>
+              〜
+              <span x-text="r.week_end ? r.week_end.slice(0,10) : ''"></span>
+            </span>
+            <span x-show="idx === 0" class="ml-2 bg-green-700 text-green-300 text-xs px-2 py-0.5 rounded-full">最新</span>
+          </div>
+          <div class="flex gap-4 text-sm">
+            <span class="text-gray-400">投稿 <span class="text-white font-bold" x-text="r.total_posts"></span>件</span>
+            <span class="text-gray-400">avg ❤️ <span class="text-red-400 font-bold" x-text="(r.avg_likes||0).toFixed(1)"></span></span>
+            <span class="text-gray-400">avg RT <span class="text-green-400 font-bold" x-text="(r.avg_reposts||0).toFixed(1)"></span></span>
+          </div>
+        </div>
+
+        <!-- Body -->
+        <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+
+          <div class="space-y-3">
+            <h3 class="text-xs text-gray-400 uppercase tracking-wide">戦略提案</h3>
+            <p class="text-sm text-gray-200 leading-relaxed bg-gray-800 rounded-lg p-3"
+               x-text="r.strategy_notes || '—'">
+            </p>
+          </div>
+
+          <div class="space-y-3">
+            <h3 class="text-xs text-gray-400 uppercase tracking-wide">AI詳細分析</h3>
+            <div class="bg-gray-800 rounded-lg p-3 max-h-48 overflow-y-auto">
+              <template x-if="parseAI(r.ai_suggestions)">
+                <div class="space-y-2 text-sm">
+                  <div x-show="parseAI(r.ai_suggestions).summary">
+                    <span class="text-gray-400">総評: </span>
+                    <span class="text-gray-200" x-text="parseAI(r.ai_suggestions).summary"></span>
+                  </div>
+                  <div x-show="(parseAI(r.ai_suggestions).next_week_focus||[]).length">
+                    <span class="text-gray-400">来週フォーカス:</span>
+                    <ul class="mt-1 space-y-1">
+                      <template x-for="item in (parseAI(r.ai_suggestions).next_week_focus||[])" :key="item">
+                        <li class="text-blue-300 text-xs">• <span x-text="item"></span></li>
+                      </template>
+                    </ul>
+                  </div>
+                  <div x-show="(parseAI(r.ai_suggestions).content_ideas||[]).length">
+                    <span class="text-gray-400">コンテンツアイデア:</span>
+                    <ul class="mt-1 space-y-1">
+                      <template x-for="idea in (parseAI(r.ai_suggestions).content_ideas||[])" :key="idea">
+                        <li class="text-yellow-300 text-xs">• <span x-text="idea"></span></li>
+                      </template>
+                    </ul>
+                  </div>
+                </div>
+              </template>
+              <p x-show="!parseAI(r.ai_suggestions)" class="text-gray-500 text-xs" x-text="r.ai_suggestions"></p>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </template>
+
+    <div x-show="reviews.length === 0"
+         class="bg-gray-900 border border-gray-800 rounded-xl p-12 text-center text-gray-500">
+      レビューデータがありません。「レビュー実行」を押してください。
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function reviewsPage() {
+  return {
+    reviews: [],
+    loading: false,
+
+    async init() {
+      this.reviews = await fetch('/api/reviews?limit=10').then(r => r.json()).catch(() => []);
+    },
+
+    parseAI(raw) {
+      if (!raw) return null;
+      try {
+        // raw may be a Python repr dict string — try JSON first
+        return JSON.parse(raw);
+      } catch {
+        try {
+          // handle Python-style single quotes
+          return JSON.parse(raw.replace(/'/g, '"').replace(/None/g, 'null').replace(/True/g,'true').replace(/False/g,'false'));
+        } catch {
+          return null;
+        }
+      }
+    },
+
+    async runReview() {
+      this.loading = true;
+      try {
+        await fetch('/api/reviews/run', { method: 'POST' });
+        this.$dispatch('notify', { message: '週次レビューが完了しました！', type: 'success' });
+        await this.init();
+      } catch(e) {
+        this.$dispatch('notify', { message: 'エラーが発生しました', type: 'error' });
+      } finally {
+        this.loading = false;
+      }
+    }
+  }
+}
+</script>
+{% endblock %}

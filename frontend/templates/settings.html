@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}設定{% endblock %}
+
+{% block content %}
+<div x-data="settingsPage()" x-init="init()" class="max-w-2xl">
+
+  <form @submit.prevent="save()" class="space-y-6">
+
+    <!-- Auto post -->
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+      <h2 class="font-semibold text-white mb-4">🤖 自動投稿</h2>
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="text-sm text-white">自動投稿を有効にする</div>
+          <div class="text-xs text-gray-400 mt-1">スケジュールに従って自動的にXへ投稿します</div>
+        </div>
+        <button type="button"
+                @click="form.auto_post_enabled = form.auto_post_enabled === 'true' ? 'false' : 'true'"
+                :class="form.auto_post_enabled === 'true' ? 'bg-blue-600' : 'bg-gray-700'"
+                class="relative w-12 h-6 rounded-full transition-colors focus:outline-none">
+          <span :class="form.auto_post_enabled === 'true' ? 'translate-x-7' : 'translate-x-1'"
+                class="inline-block w-4 h-4 bg-white rounded-full transition-transform"></span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Post frequency -->
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+      <h2 class="font-semibold text-white mb-4">📅 投稿頻度</h2>
+      <div class="space-y-3">
+        <label class="block">
+          <span class="text-sm text-gray-300 mb-1 block">1日あたりの投稿数</span>
+          <input type="number" min="1" max="10" x-model="form.post_frequency"
+                 class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500 text-sm">
+        </label>
+      </div>
+    </div>
+
+    <!-- Keywords -->
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+      <h2 class="font-semibold text-white mb-4">🔍 リサーチキーワード</h2>
+      <label class="block">
+        <span class="text-sm text-gray-300 mb-1 block">キーワード（カンマ区切り）</span>
+        <input type="text" x-model="form.research_keywords"
+               placeholder="不動産,マンション,一戸建て,DIY,リノベーション"
+               class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500 text-sm">
+        <p class="text-xs text-gray-500 mt-1">これらのキーワードでX上のバズ投稿をリサーチします</p>
+      </label>
+    </div>
+
+    <!-- Content style -->
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+      <h2 class="font-semibold text-white mb-4">✍️ コンテンツスタイル</h2>
+      <div class="space-y-4">
+        <label class="block">
+          <span class="text-sm text-gray-300 mb-1 block">投稿のトーン</span>
+          <select x-model="form.tone"
+                  class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500 text-sm">
+            <option value="professional">プロフェッショナル</option>
+            <option value="friendly">フレンドリー</option>
+            <option value="educational">教育的</option>
+            <option value="engaging">エンゲージメント重視</option>
+            <option value="expert">専門家</option>
+          </select>
+        </label>
+        <label class="block">
+          <span class="text-sm text-gray-300 mb-1 block">ターゲットオーディエンス</span>
+          <input type="text" x-model="form.target_audience"
+                 placeholder="不動産投資家,マイホーム検討者"
+                 class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-blue-500 text-sm">
+        </label>
+      </div>
+    </div>
+
+    <!-- Scheduler info -->
+    <div class="bg-gray-900 border border-gray-800 rounded-xl p-5">
+      <h2 class="font-semibold text-white mb-4">⏰ スケジューラー</h2>
+      <div class="space-y-2">
+        <template x-for="job in jobs" :key="job.id">
+          <div class="flex items-center justify-between bg-gray-800 rounded-lg px-3 py-2">
+            <span class="text-sm text-gray-300" x-text="{ research_and_generate:'🔍 毎朝8時: リサーチ＆生成', auto_post:'📤 1時間ごと: 自動投稿', weekly_review:'📈 毎週月曜: 週次レビュー' }[job.id] || job.id"></span>
+            <span class="text-xs text-gray-500" x-text="job.next_run ? job.next_run.slice(0,16) : '—'"></span>
+          </div>
+        </template>
+        <div x-show="jobs.length === 0" class="text-gray-500 text-sm">スケジューラー情報を読み込み中...</div>
+      </div>
+    </div>
+
+    <!-- Save button -->
+    <div class="flex justify-end">
+      <button type="submit"
+              :disabled="saving"
+              class="px-6 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-sm rounded-lg font-medium transition-colors">
+        <span x-show="!saving">💾 設定を保存</span>
+        <span x-show="saving" x-cloak>保存中...</span>
+      </button>
+    </div>
+
+  </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function settingsPage() {
+  return {
+    form: {
+      post_frequency: '3',
+      research_keywords: '',
+      auto_post_enabled: 'false',
+      tone: 'professional',
+      target_audience: ''
+    },
+    jobs: [],
+    saving: false,
+
+    async init() {
+      const s = await fetch('/api/settings').then(r => r.json()).catch(() => ({}));
+      Object.assign(this.form, s);
+      this.jobs = await fetch('/api/scheduler/jobs').then(r => r.json()).catch(() => []);
+    },
+
+    async save() {
+      this.saving = true;
+      try {
+        await fetch('/api/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(this.form)
+        });
+        this.$dispatch('notify', { message: '設定を保存しました！', type: 'success' });
+      } catch(e) {
+        this.$dispatch('notify', { message: '保存に失敗しました', type: 'error' });
+      } finally {
+        this.saving = false;
+      }
+    }
+  }
+}
+</script>
+{% endblock %}
